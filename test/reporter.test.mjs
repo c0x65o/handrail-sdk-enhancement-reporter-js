@@ -127,7 +127,7 @@ test("image normalization validates types, signatures, and count", async () => {
   assert.equal(normalized[0].size_bytes, png.byteLength);
   assert.equal(normalized[0].source, "clipboard");
   await assert.rejects(normalizeEnhancementImages([{ data: new Uint8Array([1, 2, 3]).buffer, mimeType: "image/png" }]), EnhancementReporterError);
-  await assert.rejects(normalizeEnhancementImages(Array.from({ length: 5 }, () => ({ data: png.buffer, mimeType: "image/png" }))), { code: "image_count_exceeded" });
+  await assert.rejects(normalizeEnhancementImages(Array.from({ length: 9 }, () => ({ data: png.buffer, mimeType: "image/png" }))), { code: "image_count_exceeded" });
 });
 
 test("absolute and cross-origin browser endpoints are rejected", () => {
@@ -372,4 +372,14 @@ test("history records tolerate missing and malformed information requests withou
   assert.deepEqual(lookedUp.information_request, informationRequest);
   assert.equal(enhancementInformationRequest({ status: "needs_clarification" }), null);
   assert.equal(enhancementInformationRequest(null), null);
+});
+
+test("eight files including a ZIP are encoded without image conversion", async () => {
+  const data = new Uint8Array(22);
+  data.set([80, 75, 5, 6]);
+  const zip = { filename: "logs.zip", data, mimeType: "application/zip" };
+  const files = await normalizeEnhancementImages([...Array(7).fill({ data: png, mimeType: "image/png" }), zip]);
+  assert.equal(files.length, 8);
+  assert.equal(files[7].data_url, "data:application/zip;base64," + Buffer.from(data).toString("base64"));
+  await assert.rejects(normalizeEnhancementImages([{ ...zip, data: png }]), { code: "invalid_image" });
 });

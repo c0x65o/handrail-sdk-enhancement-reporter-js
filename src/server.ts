@@ -478,7 +478,7 @@ export function createSameOriginEnhancementReporterHandler<RequestType extends R
           return new Response(attachment.data as BodyInit, { status: 200, headers: {
             "content-type": attachment.mime_type,
             "content-length": String(attachment.size_bytes),
-            "content-disposition": `inline; filename="${safeName}"`,
+            "content-disposition": `${attachment.mime_type.startsWith("image/") ? "inline" : "attachment"}; filename="${safeName}"`,
             "cache-control": "private, no-store",
           } });
         }

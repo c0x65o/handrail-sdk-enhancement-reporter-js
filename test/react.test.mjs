@@ -122,7 +122,7 @@ test("the React dialog captures pasted and dropped images once and preserves the
   });
   assert.equal(prevented, 1);
   assert.equal(renderer.root.findAll((node) => node.props["aria-label"] === "Remove clipboard.png").length, 1);
-  assert.equal(renderer.root.findByProps({ "data-handrail-enhancement-image-preview": "true" }).props.style.height, 110);
+  assert.equal(renderer.root.findByProps({ "data-handrail-enhancement-image-preview": "true" }).props.style.height, 68);
   const previewButton = renderer.root.findByProps({ "aria-label": "View clipboard.png larger" });
   assert.equal(previewButton.props["aria-haspopup"], "dialog");
   assert.equal(previewButton.props["aria-expanded"], false);

@@ -192,7 +192,7 @@ test("image validation rejects unsupported uploads before delegating to the clie
       client: client(),
     }));
   });
-  const input = renderer.root.findByProps({ "aria-label": "Choose enhancement images" });
+  const input = renderer.root.findByProps({ "aria-label": "Choose enhancement files" });
   await act(async () => input.props.onChange({
     target: { files: [{ type: "text/plain", name: "notes.txt", size: 4 }], value: "notes.txt" },
   }));

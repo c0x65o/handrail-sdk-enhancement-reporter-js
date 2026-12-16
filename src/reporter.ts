@@ -1,10 +1,10 @@
 import { ENHANCEMENT_SOURCE, reporterIdentity } from "./identity";
 
-export const MAX_ENHANCEMENT_IMAGES = 4;
+export const MAX_ENHANCEMENT_IMAGES = 8;
 export const MAX_ENHANCEMENT_IMAGE_BYTES = 5 * 1024 * 1024;
 export const MAX_ENHANCEMENT_IMAGE_TOTAL_BYTES = 15 * 1024 * 1024;
 export const ENHANCEMENT_IMAGE_TYPES = Object.freeze([
-  "image/png", "image/jpeg", "image/gif", "image/webp",
+  "image/png", "image/jpeg", "image/gif", "image/webp", "application/zip",
 ] as const);
 
 export type EnhancementImageMimeType = (typeof ENHANCEMENT_IMAGE_TYPES)[number];
@@ -493,7 +493,7 @@ function randomId(): string {
 
 function normalizedMimeType(value: unknown): EnhancementImageMimeType | null {
   const mime = clean(value, 120).toLowerCase();
-  const normalized = mime === "image/jpg" ? "image/jpeg" : mime;
+  const normalized = mime === "application/x-zip-compressed" ? "application/zip" : mime === "image/jpg" ? "image/jpeg" : mime;
   return (ENHANCEMENT_IMAGE_TYPES as readonly string[]).includes(normalized)
     ? normalized as EnhancementImageMimeType
     : null;
@@ -517,6 +517,8 @@ function base64FromBytes(bytes: Uint8Array): string {
 }
 
 function signatureMatches(mime: EnhancementImageMimeType, bytes: Uint8Array): boolean {
+  if (mime === "application/zip") return bytes.length >= 22 && bytes[0] === 80 && bytes[1] === 75
+    && ((bytes[2] === 3 && bytes[3] === 4) || (bytes[2] === 5 && bytes[3] === 6));
   if (mime === "image/png") return bytes.length >= 8 && [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((value, index) => bytes[index] === value);
   if (mime === "image/jpeg") return bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
   if (mime === "image/gif") return new TextDecoder("ascii").decode(bytes.subarray(0, 6)) === "GIF87a" || new TextDecoder("ascii").decode(bytes.subarray(0, 6)) === "GIF89a";
@@ -524,7 +526,7 @@ function signatureMatches(mime: EnhancementImageMimeType, bytes: Uint8Array): bo
 }
 
 function extension(mime: EnhancementImageMimeType): string {
-  return ({ "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp" } as const)[mime];
+  return ({ "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp", "application/zip": "zip" } as const)[mime];
 }
 
 function filename(value: unknown, mime: EnhancementImageMimeType, index: number): string {
@@ -534,29 +536,29 @@ function filename(value: unknown, mime: EnhancementImageMimeType, index: number)
 async function imageBytes(input: EnhancementImageInput): Promise<{ bytes: Uint8Array; mime: EnhancementImageMimeType }> {
   if (typeof input.data === "string") {
     const match = input.data.match(/^data:([^;,]+);base64,([A-Za-z0-9+/]+={0,2})$/u);
-    if (!match || match[2].length % 4 !== 0) throw new EnhancementReporterError("invalid_image", "Images must use valid base64 data URLs.");
+    if (!match || match[2].length % 4 !== 0) throw new EnhancementReporterError("invalid_image", "Files must use valid base64 data URLs.");
     const mime = normalizedMimeType(match[1]);
-    if (!mime) throw new EnhancementReporterError("invalid_image_type", "Images must be PNG, JPEG, GIF, or WebP.");
+    if (!mime) throw new EnhancementReporterError("invalid_image_type", "Choose PNG, JPEG, GIF, WebP or ZIP files.");
     return { bytes: bytesFromBase64(match[2]), mime };
   }
   const mime = normalizedMimeType(input.mimeType || (input.data instanceof Blob ? input.data.type : null));
-  if (!mime) throw new EnhancementReporterError("invalid_image_type", "Images must be PNG, JPEG, GIF, or WebP.");
+  if (!mime) throw new EnhancementReporterError("invalid_image_type", "Choose PNG, JPEG, GIF, WebP or ZIP files.");
   if (input.data instanceof Blob) return { bytes: new Uint8Array(await input.data.arrayBuffer()), mime };
   if (input.data instanceof ArrayBuffer) return { bytes: new Uint8Array(input.data), mime };
   return { bytes: new Uint8Array(input.data.buffer, input.data.byteOffset, input.data.byteLength), mime };
 }
 
 export async function normalizeEnhancementImages(inputs: readonly EnhancementImageInput[] = []): Promise<readonly NormalizedEnhancementImage[]> {
-  if (inputs.length > MAX_ENHANCEMENT_IMAGES) throw new EnhancementReporterError("image_count_exceeded", `Attach at most ${MAX_ENHANCEMENT_IMAGES} images.`);
+  if (inputs.length > MAX_ENHANCEMENT_IMAGES) throw new EnhancementReporterError("image_count_exceeded", `Attach at most ${MAX_ENHANCEMENT_IMAGES} files.`);
   let total = 0;
   const result: NormalizedEnhancementImage[] = [];
   for (let index = 0; index < inputs.length; index += 1) {
     const input = inputs[index];
     const { bytes, mime } = await imageBytes(input);
-    if (!bytes.length || !signatureMatches(mime, bytes)) throw new EnhancementReporterError("invalid_image", "An image did not match its declared file type.");
-    if (bytes.length > MAX_ENHANCEMENT_IMAGE_BYTES) throw new EnhancementReporterError("image_too_large", "Each image must be 5 MiB or smaller.");
+    if (!bytes.length || !signatureMatches(mime, bytes)) throw new EnhancementReporterError("invalid_image", "A file did not match its declared file type.");
+    if (bytes.length > MAX_ENHANCEMENT_IMAGE_BYTES) throw new EnhancementReporterError("image_too_large", "Each file must be 5 MiB or smaller.");
     total += bytes.length;
-    if (total > MAX_ENHANCEMENT_IMAGE_TOTAL_BYTES) throw new EnhancementReporterError("image_total_too_large", "Attached images must total 15 MiB or less.");
+    if (total > MAX_ENHANCEMENT_IMAGE_TOTAL_BYTES) throw new EnhancementReporterError("image_total_too_large", "Attachments must total 15 MiB or less.");
     result.push({
       filename: filename(input.filename, mime, index),
       data_url: `data:${mime};base64,${base64FromBytes(bytes)}`,

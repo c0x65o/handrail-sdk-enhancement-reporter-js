@@ -750,12 +750,16 @@ function releaseStyle(state: ReturnType<typeof enhancementReleaseSummary>["state
   return { color: "var(--handrail-enhancement-muted-text)" };
 }
 
+function fileMime(file: File): string {
+  return /\.zip$/iu.test(file.name) ? "application/zip" : file.type;
+}
+
 function selectedFile(
   file: File,
   source: "upload" | "clipboard",
   previews: Set<string>,
 ): SelectedImage {
-  const preview = typeof URL !== "undefined" && typeof URL.createObjectURL === "function"
+  const preview = fileMime(file).startsWith("image/") && typeof URL !== "undefined" && typeof URL.createObjectURL === "function"
     ? URL.createObjectURL(file)
     : null;
   if (preview) previews.add(preview);
@@ -767,7 +771,7 @@ function selectedFile(
     input: {
       data: file,
       filename: file.name,
-      mimeType: file.type as EnhancementImageInput["mimeType"],
+      mimeType: fileMime(file) as EnhancementImageInput["mimeType"],
       source,
     },
   };
@@ -1160,7 +1164,9 @@ function HistoryRow({
         <span style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "7px 11px", borderBottom: "1px solid var(--handrail-enhancement-border)" }}><span>Release</span><strong style={{ color: "var(--handrail-enhancement-text)", ...releaseStyle(release.state) }}>{release.label}</strong></span>
         <span style={{ display: "block", padding: "8px 11px" }}><strong style={{ display: "block", color: "var(--handrail-enhancement-text)" }}>Submitted</strong>{requestDate(request.created_at)} · {displayAppVersion(request.reported_app_version)}</span>
         <span style={{ display: "block", padding: "0 11px 8px" }}><strong style={{ display: "block", color: "var(--handrail-enhancement-text)" }}>Reference ID</strong>{request.id}</span>
-        {Boolean(request.attachments?.length) && <span style={{ display: "block", padding: "0 11px 8px" }}><strong style={{ color: "var(--handrail-enhancement-text)" }}>Attachments:</strong> {request.attachments!.map((attachment) => attachment.filename).join(", ")}</span>}
+        {Boolean(request.attachments?.length) && <span style={{ display: "block", padding: "0 11px 8px" }}><strong style={{ color: "var(--handrail-enhancement-text)" }}>Attachments:</strong> {request.attachments!.map((attachment, index) => <span key={attachment.id}>{index > 0 && ", "}{attachment.mime_type === "application/zip"
+          ? <a download={attachment.filename} href={attachmentUrl(request.id, attachment.id)} style={{ color: "var(--handrail-enhancement-accent)" }}>{attachment.filename}</a>
+          : attachment.filename}</span>)}</span>}
       </aside>
     </div>}
   </article>;
@@ -1477,24 +1483,24 @@ function EnhancementSessionDialog({
     source: "upload" | "clipboard",
   ) => {
     const allowed = new Set<string>(ENHANCEMENT_IMAGE_TYPES);
-    const rejectedType = files.some((file) => !allowed.has(file.type));
-    const rejectedSize = files.some((file) => file.size > MAX_ENHANCEMENT_IMAGE_BYTES);
+    const rejectedType = files.some((file) => !allowed.has(fileMime(file)));
+    const rejectedSize = files.some((file) => !file.size || file.size > MAX_ENHANCEMENT_IMAGE_BYTES);
     if (rejectedType) {
-      setError("Attach only PNG, JPEG, GIF, or WebP images.");
+      setError("Attach PNG, JPEG, GIF, or WebP images or ZIP files.");
       return;
     }
     if (rejectedSize) {
-      setError("Each image must be 5 MiB or smaller.");
+      setError("Each file must be between 1 byte and 5 MiB.");
       return;
     }
     if (images.length + files.length > MAX_ENHANCEMENT_IMAGES) {
-      setError(`Attach at most ${MAX_ENHANCEMENT_IMAGES} images.`);
+      setError(`Attach at most ${MAX_ENHANCEMENT_IMAGES} files.`);
       return;
     }
     const currentBytes = images.reduce((total, image) => total + image.size, 0);
     const addedBytes = files.reduce((total, file) => total + file.size, 0);
     if (currentBytes + addedBytes > MAX_ENHANCEMENT_IMAGE_TOTAL_BYTES) {
-      setError("Attached images must total 15 MiB or less.");
+      setError("Attachments must total 15 MiB or less.");
       return;
     }
     setImages((current) => [
@@ -1511,7 +1517,7 @@ function EnhancementSessionDialog({
 
   const onPaste = (event: ReactClipboardEvent<HTMLElement>) => {
     const files = Array.from(event.clipboardData.items)
-      .filter((item) => item.kind === "file" && item.type.startsWith("image/"))
+      .filter((item) => item.kind === "file")
       .map((item) => item.getAsFile())
       .filter((file): file is File => Boolean(file));
     if (!files.length) return;
@@ -1971,7 +1977,7 @@ function EnhancementSessionDialog({
               {submitting ? "Submitting your enhancement request…" : imageOrderAnnouncement}
             </span>
             <div data-handrail-enhancement-report-layout="true" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.8fr) minmax(280px, .72fr)", gap: 16, minHeight: 0, flex: "1 1 auto", alignItems: "stretch" }}>
-              <section data-handrail-enhancement-report-details="true" aria-label="Enhancement details" style={{ display: "grid", gridTemplateRows: "auto minmax(150px, 1.3fr) minmax(132px, 1fr)", minHeight: 0 }}>
+              <section data-handrail-enhancement-report-details="true" aria-label="Enhancement details" style={{ display: "grid", gridTemplateRows: "auto minmax(150px, 1.3fr) minmax(132px, 1.4fr)", minHeight: 0 }}>
                 <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(150px, .3fr)", gap: 12 }}>
                   <label style={styles.label}>
                     Short title
@@ -1996,17 +2002,19 @@ function EnhancementSessionDialog({
               onDrop={onImageDrop}
               style={{
                 ...styles.drop,
+                overflowY: "auto",
                 justifyContent: images.length > 0 ? "flex-start" : "center",
                 ...(dragActive ? { borderColor: "var(--handrail-enhancement-accent)", color: "var(--handrail-enhancement-accent)" } : {}),
               }}
             >
-                  <strong>Add screenshots or images</strong>
-                  <div style={{ marginTop: 3, fontSize: 11 }}>Upload, paste, or drop PNG, JPEG, GIF, or WebP images. Up to 4 images, 5 MiB each and 15 MiB total.</div>
+                  <strong>Add screenshots or ZIP files</strong>
+                  <div style={{ marginTop: 3, fontSize: 11 }}>Upload, paste or drop up to {MAX_ENHANCEMENT_IMAGES} files · 5 MiB each · 15 MiB total</div>
                   <label style={{ display: "inline-block", marginTop: 8, cursor: "pointer", color: "var(--handrail-enhancement-accent)", fontWeight: 700 }}>
-                    Choose images
-                    <input aria-label="Choose enhancement images" type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple onChange={onFiles} style={{ display: "none" }} />
+                    Choose files
+                    <input aria-label="Choose enhancement files" type="file" accept="image/png,image/jpeg,image/gif,image/webp,.zip,application/zip" multiple onChange={onFiles} style={{ display: "none" }} />
                   </label>
                   {images.length > 0 && <div style={styles.imageGrid}>{images.map((image, index) => <div key={image.id} style={styles.imageCard}>
+                    {image.input.mimeType === "application/zip" && <div style={{ height: 68, display: "grid", placeItems: "center", fontWeight: 700 }}>ZIP</div>}
                     {image.preview && <button
                       type="button"
                       aria-label={`View ${image.name} larger`}
@@ -2018,7 +2026,7 @@ function EnhancementSessionDialog({
                       }}
                       style={styles.imagePreviewButton}
                     >
-                      <img src={image.preview} alt="" data-handrail-enhancement-image-preview="true" style={{ width: "100%", height: 110, objectFit: "cover", display: "block" }} />
+                      <img src={image.preview} alt="" data-handrail-enhancement-image-preview="true" style={{ width: "100%", height: 68, objectFit: "cover", display: "block" }} />
                       <span
                         data-handrail-enhancement-image-expand-affordance="true"
                         aria-hidden="true"
